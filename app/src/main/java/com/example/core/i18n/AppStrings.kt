@@ -179,6 +179,13 @@ interface YawmiStrings {
     val lowRamWarningLabel: String
     val insufficientStorageMsg: String
     val activeModelLabel: String
+    val hfTokenBtn: String
+    val hfTokenDialogTitle: String
+    val hfTokenFieldLabel: String
+    val hfTokenHelperDesc: String
+    val hfTokenSaveBtn: String
+    val hfTokenClearBtn: String
+    val hfTokenAuthErrorHint: String
 
     // Search & Analytics
     val searchAllTitle: String
@@ -448,6 +455,13 @@ object ArabicStrings : YawmiStrings {
     override val lowRamWarningLabel = "يحتاج ذاكرة RAM أكبر من المتوفرة"
     override val insufficientStorageMsg = "مساحة التخزين غير كافية لتحميل هذا النموذج"
     override val activeModelLabel = "المحرك النشط ✓"
+    override val hfTokenBtn = "رمز Hugging Face (اختياري)"
+    override val hfTokenDialogTitle = "رمز الوصول من Hugging Face"
+    override val hfTokenFieldLabel = "رمز الوصول (hf_...)"
+    override val hfTokenHelperDesc = "يُستخدم فقط عند تحميل نماذج محمية (مثل Gemma 4 إذا تطلب تفويضاً)، ويُحفظ محلياً على جهازك."
+    override val hfTokenSaveBtn = "حفظ الرمز"
+    override val hfTokenClearBtn = "مسح الرمز"
+    override val hfTokenAuthErrorHint = "يتطلب المستودع رمز وصول من Hugging Face (401/403). أضف الرمز ثم أعد التحميل."
 
     override val searchAllTitle = "البحث والأرشيف الشامل"
     override val searchHint = "ابحث في المهام، اليوميات، الملاحظات، والملفات..."
@@ -713,6 +727,13 @@ object EnglishStrings : YawmiStrings {
     override val lowRamWarningLabel = "Requires more RAM than available"
     override val insufficientStorageMsg = "Not enough free storage to download this model"
     override val activeModelLabel = "Active Engine ✓"
+    override val hfTokenBtn = "Hugging Face Token (Optional)"
+    override val hfTokenDialogTitle = "Hugging Face Access Token"
+    override val hfTokenFieldLabel = "Access Token (hf_...)"
+    override val hfTokenHelperDesc = "Used only when downloading gated models (such as Gemma 4 if required) and stored locally on your device."
+    override val hfTokenSaveBtn = "Save Token"
+    override val hfTokenClearBtn = "Clear Token"
+    override val hfTokenAuthErrorHint = "Repository requires a Hugging Face token (401/403). Add your token and retry."
 
     override val searchAllTitle = "Search & Archive"
     override val searchHint = "Search tasks, journals, notes, and files..."

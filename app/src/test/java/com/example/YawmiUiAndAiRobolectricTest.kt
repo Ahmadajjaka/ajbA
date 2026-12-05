@@ -359,5 +359,103 @@ class YawmiUiAndAiRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(cancelledId == "qwen_25_0_5b_task")
     }
+
+    @Test
+    fun `gemma 4 cards show LiteRT-LM badge, auth recovery prompt, and save Hugging Face token`() {
+        var savedToken: String? = null
+        var gemmaDownloadClicked = false
+
+        val gemmaModels = listOf(
+            com.example.data.local.db.LocalModelEntity(
+                id = com.example.ai.LocalModelManager.BUILTIN_HYBRID_ID,
+                name = "YAWMI Built-in Bilingual Engine",
+                descriptionAr = "مدمج",
+                descriptionEn = "Built-in",
+                sizeMb = 0,
+                minRamGb = 1,
+                isInstalled = true,
+            ),
+            com.example.data.local.db.LocalModelEntity(
+                id = com.example.ai.LocalModelManager.GEMMA_4_E2B_ID,
+                name = "Google Gemma 4 E2B (.litertlm)",
+                descriptionAr = "نموذج جوجل الأحدث",
+                descriptionEn = "Google edge Gemma 4 E2B",
+                sizeMb = 2640,
+                minRamGb = 6,
+                downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+                isInstalled = false,
+            ),
+            com.example.data.local.db.LocalModelEntity(
+                id = com.example.ai.LocalModelManager.GEMMA_4_E4B_ID,
+                name = "Google Gemma 4 E4B (.litertlm)",
+                descriptionAr = "النسخة الأقوى",
+                descriptionEn = "Flagship Gemma 4 E4B",
+                sizeMb = 3740,
+                minRamGb = 8,
+                downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+                isInstalled = false,
+            ),
+        )
+
+        val authFailedState = mapOf(
+            com.example.ai.LocalModelManager.GEMMA_4_E4B_ID to com.example.ai.ModelDownloadState(
+                modelId = com.example.ai.LocalModelManager.GEMMA_4_E4B_ID,
+                isQueuedOrRunning = false,
+                errorMessage = "HTTP 401: Hugging Face Token required",
+                isAuthRequired = true,
+            )
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppStrings provides ArabicStrings) {
+                YawmiTheme(themeMode = ThemeMode.DARK, isArabic = true) {
+                    com.example.ui.ai.AiAssistantScreen(
+                        initialSubTab = com.example.ui.ai.AiSubTab.MODELS,
+                        prefs = UserPrefsState(activeAiModelId = com.example.ai.LocalModelManager.BUILTIN_HYBRID_ID),
+                        messages = emptyList(),
+                        isThinking = false,
+                        tasks = emptyList(),
+                        journals = emptyList(),
+                        mediaResults = emptyList(),
+                        isIndexingMedia = false,
+                        models = gemmaModels,
+                        modelDownloads = authFailedState,
+                        hardwareInfo = com.example.ai.DeviceHardwareInfo(totalRamGb = 12.0, freeStorageGb = 64.0),
+                        isSpeaking = false,
+                        onSendPrompt = {},
+                        onConfirmDraft = { _, _ -> },
+                        onDismissDraft = {},
+                        onIndexGallery = {},
+                        onIndexSafFolder = {},
+                        onSaveDirectFile = {},
+                        onSearchMedia = {},
+                        onDownloadModel = {
+                            if (it.id == com.example.ai.LocalModelManager.GEMMA_4_E2B_ID) gemmaDownloadClicked = true
+                        },
+                        onSelectModel = {},
+                        onSaveHfToken = { savedToken = it },
+                        onSpeakText = {},
+                        onStopSpeaking = {},
+                        onOpenTask = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hf_token_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_models_tab").performScrollToNode(hasTestTag("download_model_gemma_4_e2b_litertlm"))
+        composeRule.onNodeWithTag("download_model_gemma_4_e2b_litertlm").performClick()
+        composeRule.waitForIdle()
+        assertTrue(gemmaDownloadClicked)
+
+        composeRule.onNodeWithTag("local_models_tab").performScrollToNode(hasTestTag("auth_prompt_token_gemma_4_e4b_litertlm"))
+        composeRule.onNodeWithTag("auth_prompt_token_gemma_4_e4b_litertlm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hf_token_input").performTextInput("hf_demo_token")
+        composeRule.onNodeWithTag("hf_token_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(savedToken == "hf_demo_token")
+    }
 }
 

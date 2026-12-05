@@ -787,6 +787,18 @@ class YawmiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveHuggingFaceToken(token: String) {
+        viewModelScope.launch {
+            prefsRepo.updateHuggingFaceToken(token)
+            val isAr = prefs.value.language == AppLanguage.AR
+            _statusBanner.value = if (token.isBlank()) {
+                if (isAr) "تم مسح رمز Hugging Face" else "Hugging Face token cleared"
+            } else {
+                if (isAr) "تم حفظ رمز Hugging Face محلياً" else "Hugging Face token saved locally"
+            }
+        }
+    }
+
     // --- Settings, Themes, Time Preferences & Backup ---
 
     fun setLanguage(language: AppLanguage) {

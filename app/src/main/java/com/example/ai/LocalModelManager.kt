@@ -12,6 +12,9 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.data.local.db.LocalModelDao
 import com.example.data.local.db.LocalModelEntity
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import java.io.File
 import java.util.UUID
@@ -45,6 +48,9 @@ class LocalModelManager(
 
     @Volatile
     private var cachedInference: Pair<String, LlmInference>? = null
+
+    @Volatile
+    private var cachedLiteRtEngine: Pair<String, Engine>? = null
 
     fun observeDownloadStates(): Flow<Map<String, ModelDownloadState>> {
         val workManager = runCatching { WorkManager.getInstance(context) }.getOrNull()
@@ -81,11 +87,13 @@ class LocalModelManager(
                         }
                         WorkInfo.State.FAILED -> {
                             val err = info.outputData.getString(ModelDownloadWorker.KEY_ERROR)
+                            val authReq = info.outputData.getBoolean(ModelDownloadWorker.KEY_AUTH_REQUIRED, false)
                             if (!err.isNullOrBlank()) {
                                 map[modelId] = ModelDownloadState(
                                     modelId = modelId,
                                     isQueuedOrRunning = false,
                                     errorMessage = err,
+                                    isAuthRequired = authReq,
                                 )
                             }
                         }
@@ -167,7 +175,7 @@ class LocalModelManager(
         runCatching {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 ModelDownloadWorker.workName(model.id),
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.REPLACE,
                 request,
             )
         }
@@ -212,13 +220,17 @@ class LocalModelManager(
         if (model.id == BUILTIN_HYBRID_ID) return@withContext false
         cancelModelDownload(model.id)
 
-        if (cachedInference?.first == model.localFilePath && model.localFilePath.isNotBlank()) {
+        if (
+            model.localFilePath.isNotBlank() &&
+            (cachedInference?.first == model.localFilePath || cachedLiteRtEngine?.first == model.localFilePath)
+        ) {
             releaseActiveInference()
         }
         if (model.localFilePath.isNotBlank()) {
             runCatching { File(model.localFilePath).delete() }
         }
         runCatching { File(modelsDir, "${model.id}.task").delete() }
+        runCatching { File(modelsDir, "${model.id}.litertlm").delete() }
         runCatching { File(modelsDir, "${model.id}.part").delete() }
 
         if (model.isCustomImported) {
@@ -240,16 +252,60 @@ class LocalModelManager(
         prompt: String,
     ): String? = withContext(Dispatchers.IO) {
         if (modelPath.isBlank() || !File(modelPath).exists()) return@withContext null
-        runCatching {
-            val inference = getOrCreateInference(modelPath)
-            inference.generateResponse(prompt)
+        if (modelPath.lowercase().endsWith(".litertlm")) {
+            generateWithLiteRtLm(modelPath, prompt)
+        } else {
+            runCatching {
+                val inference = getOrCreateMediaPipeInference(modelPath)
+                inference.generateResponse(prompt)
+            }.getOrNull()
+        }
+    }
+
+    private suspend fun generateWithLiteRtLm(modelPath: String, prompt: String): String? {
+        return runCatching {
+            val engine = getOrCreateLiteRtEngine(modelPath)
+            val sb = StringBuilder()
+            engine.createConversation().use { conversation ->
+                conversation.sendMessageAsync(prompt).collect { chunk ->
+                    sb.append(chunk.toString())
+                }
+            }
+            sb.toString().trim().takeIf { it.isNotEmpty() }
         }.getOrNull()
     }
 
-    private fun getOrCreateInference(modelPath: String): LlmInference {
+    private fun getOrCreateLiteRtEngine(modelPath: String): Engine {
+        val current = cachedLiteRtEngine
+        if (current != null && current.first == modelPath) return current.second
+        releaseActiveInference()
+
+        val cachePath = File(context.cacheDir, "litertlm_cache").apply { if (!exists()) mkdirs() }.absolutePath
+        val engine = try {
+            Engine(
+                EngineConfig(
+                    modelPath = modelPath,
+                    backend = Backend.GPU(),
+                    cacheDir = cachePath,
+                )
+            ).also { it.initialize() }
+        } catch (_: Throwable) {
+            Engine(
+                EngineConfig(
+                    modelPath = modelPath,
+                    backend = Backend.CPU(),
+                    cacheDir = cachePath,
+                )
+            ).also { it.initialize() }
+        }
+        cachedLiteRtEngine = modelPath to engine
+        return engine
+    }
+
+    private fun getOrCreateMediaPipeInference(modelPath: String): LlmInference {
         val current = cachedInference
         if (current != null && current.first == modelPath) return current.second
-        current?.second?.close()
+        releaseActiveInference()
         val options = LlmInference.LlmInferenceOptions.builder()
             .setModelPath(modelPath)
             .setMaxTokens(512)
@@ -262,6 +318,8 @@ class LocalModelManager(
     fun releaseActiveInference() {
         runCatching { cachedInference?.second?.close() }
         cachedInference = null
+        runCatching { cachedLiteRtEngine?.second?.close() }
+        cachedLiteRtEngine = null
     }
 
     private fun curatedCatalog(): List<LocalModelEntity> = listOf(
@@ -274,6 +332,26 @@ class LocalModelManager(
             minRamGb = 1,
             isInstalled = true,
             installedAtMillis = System.currentTimeMillis(),
+        ),
+        LocalModelEntity(
+            id = GEMMA_4_E2B_ID,
+            name = "Google Gemma 4 E2B (.litertlm)",
+            descriptionAr = "نموذج جوجل الأحدث للهواتف: ذكاء قوي، سرعة عالية، وتشغيل تلقائي GPU/CPU عبر LiteRT-LM",
+            descriptionEn = "Google's latest edge Gemma 4 E2B model with automatic GPU/CPU LiteRT-LM acceleration",
+            sizeMb = 2640,
+            minRamGb = 6,
+            downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+            isInstalled = false,
+        ),
+        LocalModelEntity(
+            id = GEMMA_4_E4B_ID,
+            name = "Google Gemma 4 E4B (.litertlm)",
+            descriptionAr = "النسخة الرائدة من Gemma 4 للفهم العميق وتخطيط المهام بالعربية عبر LiteRT-LM",
+            descriptionEn = "Flagship Gemma 4 E4B on-device model for deep bilingual reasoning via LiteRT-LM",
+            sizeMb = 3740,
+            minRamGb = 8,
+            downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+            isInstalled = false,
         ),
         LocalModelEntity(
             id = "smollm_135m_task",
@@ -319,10 +397,18 @@ class LocalModelManager(
 
     companion object {
         const val BUILTIN_HYBRID_ID = "builtin_hybrid"
+        const val GEMMA_4_E2B_ID = "gemma_4_e2b_litertlm"
+        const val GEMMA_4_E4B_ID = "gemma_4_e4b_litertlm"
 
         fun isValidDirectUrl(url: String): Boolean {
             val trimmed = url.trim()
             return (trimmed.startsWith("https://") || trimmed.startsWith("http://")) && trimmed.length > 10
+        }
+
+        fun isLiteRtModel(model: LocalModelEntity): Boolean {
+            return model.downloadUrl.lowercase().contains(".litertlm") ||
+                model.localFilePath.lowercase().endsWith(".litertlm") ||
+                model.id.contains("litertlm")
         }
     }
 }

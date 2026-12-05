@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
@@ -75,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -128,6 +130,7 @@ fun AiAssistantScreen(
     onAddCustomModelUrl: (name: String, url: String) -> Unit = { _, _ -> },
     onDeleteModel: (LocalModelEntity) -> Unit = {},
     onSelectModel: (LocalModelEntity) -> Unit,
+    onSaveHfToken: (String) -> Unit = {},
     onSpeakText: (String) -> Unit,
     onStopSpeaking: () -> Unit,
     onOpenTask: (TaskEntity) -> Unit,
@@ -214,6 +217,7 @@ fun AiAssistantScreen(
                 onAddCustomModelUrl = onAddCustomModelUrl,
                 onDeleteModel = onDeleteModel,
                 onSelectModel = onSelectModel,
+                onSaveHfToken = onSaveHfToken,
             )
         }
     }
@@ -749,10 +753,12 @@ private fun LocalModelsTab(
     onAddCustomModelUrl: (name: String, url: String) -> Unit,
     onDeleteModel: (LocalModelEntity) -> Unit,
     onSelectModel: (LocalModelEntity) -> Unit,
+    onSaveHfToken: (String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val colors = LocalYawmiColors.current
     var showAddUrlDialog by remember { mutableStateOf(false) }
+    var showHfTokenDialog by remember { mutableStateOf(false) }
     var pendingDeleteModel by remember { mutableStateOf<LocalModelEntity?>(null) }
 
     val orderedModels = remember(models, prefs.activeAiModelId) {
@@ -760,6 +766,7 @@ private fun LocalModelsTab(
             compareByDescending<LocalModelEntity> { it.id == prefs.activeAiModelId }
                 .thenByDescending { it.id == LocalModelManager.BUILTIN_HYBRID_ID }
                 .thenByDescending { it.isInstalled }
+                .thenByDescending { it.id.startsWith("gemma_4_") }
                 .thenBy { it.sizeMb }
         )
     }
@@ -825,6 +832,32 @@ private fun LocalModelsTab(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.addCustomModelUrlBtn)
                     }
+
+                    OutlinedButton(
+                        onClick = { showHfTokenDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("hf_token_btn"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = null,
+                            tint = if (prefs.huggingFaceToken.isNotBlank()) colors.success else colors.goldAccent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (prefs.huggingFaceToken.isNotBlank()) {
+                                "${strings.hfTokenBtn} ✓"
+                            } else {
+                                strings.hfTokenBtn
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -832,6 +865,7 @@ private fun LocalModelsTab(
         items(orderedModels, key = { it.id }) { model ->
             val isBuiltin = model.id == LocalModelManager.BUILTIN_HYBRID_ID
             val isActive = prefs.activeAiModelId == model.id
+            val isLiteRt = LocalModelManager.isLiteRtModel(model)
             val dlState = modelDownloads[model.id]
             val isDownloading = dlState?.isQueuedOrRunning == true
             val lowRam = !isBuiltin && (hardwareInfo.totalRamGb + 0.35 < model.minRamGb)
@@ -843,6 +877,7 @@ private fun LocalModelsTab(
                 borderColor = when {
                     isActive -> colors.goldAccent
                     isDownloading -> colors.lavenderAccent
+                    model.id.startsWith("gemma_4_") -> colors.goldAccent.copy(alpha = 0.45f)
                     else -> colors.glassBorder
                 },
             ) {
@@ -891,15 +926,15 @@ private fun LocalModelsTab(
                     )
 
                     Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val sizeText = if (isBuiltin) {
-                            strings.builtinAlwaysReadyLabel
-                        } else if (model.sizeMb > 0) {
-                            "${model.sizeMb} MB"
-                        } else {
-                            "Custom URL"
+                        val sizeText = when {
+                            isBuiltin -> strings.builtinAlwaysReadyLabel
+                            model.sizeMb >= 1024 -> "${String.format("%.2f", model.sizeMb / 1024.0)} GB"
+                            model.sizeMb > 0 -> "${model.sizeMb} MB"
+                            else -> "Custom URL"
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -923,6 +958,19 @@ private fun LocalModelsTab(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }
+                        if (isLiteRt) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = colors.success.copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    text = "LiteRT-LM GPU/CPU",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.success,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                     }
 
                     if (lowRam) {
@@ -934,11 +982,30 @@ private fun LocalModelsTab(
                     }
 
                     if (!isDownloading && !model.isInstalled && !dlState?.errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = dlState?.errorMessage ?: "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.danger,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (dlState?.isAuthRequired == true) {
+                                    strings.hfTokenAuthErrorHint
+                                } else {
+                                    dlState?.errorMessage ?: ""
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.danger,
+                            )
+                            if (dlState?.isAuthRequired == true) {
+                                OutlinedButton(
+                                    onClick = { showHfTokenDialog = true },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("auth_prompt_token_${model.id}"),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.hfTokenBtn)
+                                }
+                            }
+                        }
                     }
 
                     val actionKey = when {
@@ -1135,6 +1202,61 @@ private fun LocalModelsTab(
             dismissButton = {
                 TextButton(onClick = { showAddUrlDialog = false }) {
                     Text(strings.cancelBtn)
+                }
+            },
+        )
+    }
+
+    if (showHfTokenDialog) {
+        var tokenInput by remember(prefs.huggingFaceToken) { mutableStateOf(prefs.huggingFaceToken) }
+
+        AlertDialog(
+            onDismissRequest = { showHfTokenDialog = false },
+            title = { Text(strings.hfTokenDialogTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.hfTokenHelperDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText,
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text(strings.hfTokenFieldLabel) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("hf_token_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showHfTokenDialog = false
+                        onSaveHfToken(tokenInput.trim())
+                    },
+                    modifier = Modifier.testTag("hf_token_save_btn"),
+                ) {
+                    Text(strings.hfTokenSaveBtn)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (prefs.huggingFaceToken.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                showHfTokenDialog = false
+                                onSaveHfToken("")
+                            },
+                            modifier = Modifier.testTag("hf_token_clear_btn"),
+                        ) {
+                            Text(strings.hfTokenClearBtn, color = colors.danger)
+                        }
+                    }
+                    TextButton(onClick = { showHfTokenDialog = false }) {
+                        Text(strings.cancelBtn)
+                    }
                 }
             },
         )

@@ -112,6 +112,7 @@ dependencies {
   implementation(libs.mlkit.image.labeling)
   implementation(libs.mlkit.text.recognition)
   implementation(libs.mediapipe.tasks.genai)
+  implementation(libs.litertlm.android)
   implementation(libs.androidx.documentfile)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

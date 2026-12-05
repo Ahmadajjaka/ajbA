@@ -540,6 +540,27 @@ class YawmiCoreAndDbRobolectricTest {
         assertNotNull(reloadedSmol)
         assertFalse(reloadedSmol!!.isInstalled)
 
+        // Verify Gemma 4 E2B & E4B catalog entries and .litertlm deletion
+        val gemmaE2b = models.firstOrNull { it.id == com.example.ai.LocalModelManager.GEMMA_4_E2B_ID }
+        val gemmaE4b = models.firstOrNull { it.id == com.example.ai.LocalModelManager.GEMMA_4_E4B_ID }
+        assertNotNull(gemmaE2b)
+        assertNotNull(gemmaE4b)
+        assertTrue(com.example.ai.LocalModelManager.isLiteRtModel(gemmaE2b!!))
+        assertTrue(com.example.ai.LocalModelManager.isLiteRtModel(gemmaE4b!!))
+        assertEquals("litertlm", com.example.ai.ModelDownloadWorker.modelExtensionForUrl(gemmaE2b.downloadUrl))
+        assertEquals("task", com.example.ai.ModelDownloadWorker.modelExtensionForUrl(smol.downloadUrl))
+
+        val gemmaFile = java.io.File(modelsDir, "${gemmaE2b.id}.litertlm").apply { writeText("litertlm_weights") }
+        assertTrue(manager.deleteDownloadedModel(gemmaE2b.copy(localFilePath = gemmaFile.absolutePath, isInstalled = true)))
+        assertFalse(gemmaFile.exists())
+
+        // Verify optional Hugging Face token persistence
+        val prefsRepo = UserPreferencesRepository(context)
+        prefsRepo.updateHuggingFaceToken("  hf_test_12345  ")
+        assertEquals("hf_test_12345", prefsRepo.currentPrefs().huggingFaceToken)
+        prefsRepo.updateHuggingFaceToken("")
+        assertEquals("", prefsRepo.currentPrefs().huggingFaceToken)
+
         db.close()
     }
 }

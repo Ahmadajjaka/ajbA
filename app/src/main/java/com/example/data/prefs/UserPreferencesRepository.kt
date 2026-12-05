@@ -68,6 +68,7 @@ data class UserPrefsState(
     val defaultVibrateEnabled: Boolean = true,
     val activeAiModelId: String = "builtin_hybrid",
     val activeAiModelPath: String = "",
+    val huggingFaceToken: String = "",
     // Sound Studio & Voice settings
     val splashMusicEnabled: Boolean = true,
     val splashMusicPreset: SplashMusicPreset = SplashMusicPreset.LUXURY_WELCOME,
@@ -132,6 +133,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DEFAULT_VIBRATE = booleanPreferencesKey("default_vibrate")
         val ACTIVE_AI_MODEL_ID = stringPreferencesKey("active_ai_model_id")
         val ACTIVE_AI_MODEL_PATH = stringPreferencesKey("active_ai_model_path")
+        val HF_TOKEN = stringPreferencesKey("hugging_face_token")
 
         val SPLASH_MUSIC_ENABLED = booleanPreferencesKey("splash_music_enabled")
         val SPLASH_MUSIC_PRESET = stringPreferencesKey("splash_music_preset")
@@ -196,6 +198,7 @@ class UserPreferencesRepository(private val context: Context) {
             defaultVibrateEnabled = prefs[Keys.DEFAULT_VIBRATE] ?: true,
             activeAiModelId = prefs[Keys.ACTIVE_AI_MODEL_ID] ?: "builtin_hybrid",
             activeAiModelPath = prefs[Keys.ACTIVE_AI_MODEL_PATH] ?: "",
+            huggingFaceToken = prefs[Keys.HF_TOKEN] ?: "",
             splashMusicEnabled = prefs[Keys.SPLASH_MUSIC_ENABLED] ?: true,
             splashMusicPreset = enumOrDefault(prefs[Keys.SPLASH_MUSIC_PRESET], SplashMusicPreset.LUXURY_WELCOME),
             splashCustomUri = prefs[Keys.SPLASH_CUSTOM_URI] ?: "",
@@ -381,6 +384,12 @@ class UserPreferencesRepository(private val context: Context) {
         context.yawmiDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_AI_MODEL_ID] = modelId
             prefs[Keys.ACTIVE_AI_MODEL_PATH] = filePath
+        }
+    }
+
+    suspend fun updateHuggingFaceToken(token: String) {
+        context.yawmiDataStore.edit { prefs ->
+            prefs[Keys.HF_TOKEN] = token.trim()
         }
     }
 

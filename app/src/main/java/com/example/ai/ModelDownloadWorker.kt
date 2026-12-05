@@ -27,6 +27,7 @@ data class ModelDownloadState(
     val totalBytes: Long = -1L,
     val isQueuedOrRunning: Boolean = false,
     val errorMessage: String? = null,
+    val isAuthRequired: Boolean = false,
 )
 
 class ModelDownloadWorker(
@@ -48,8 +49,15 @@ class ModelDownloadWorker(
 
         val modelsDir = File(applicationContext.filesDir, "ai_models").apply { if (!exists()) mkdirs() }
         val partFile = File(modelsDir, "${model.id}.part")
-        val destFile = File(modelsDir, "${model.id}.task")
+        val ext = modelExtensionForUrl(url)
+        val destFile = File(modelsDir, "${model.id}.$ext")
         val notifId = NOTIF_ID_BASE + (modelId.hashCode() and 0x7FFF)
+
+        val hfToken = runCatching {
+            com.example.data.prefs.UserPreferencesRepository(applicationContext).currentPrefs().huggingFaceToken.trim()
+        }.getOrDefault("")
+        val isHuggingFaceHost = url.contains("huggingface.co", ignoreCase = true) ||
+            url.contains("hf.co", ignoreCase = true)
 
         val client = OkHttpClient.Builder()
             .connectTimeout(25, TimeUnit.SECONDS)
@@ -58,12 +66,13 @@ class ModelDownloadWorker(
             .followSslRedirects(true)
             .build()
 
-        val call = client.newCall(
-            Request.Builder()
-                .url(url)
-                .header("User-Agent", "YAWMI-Android/1.0")
-                .build()
-        )
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("User-Agent", "YAWMI-Android/1.0")
+        if (hfToken.isNotBlank() && isHuggingFaceHost) {
+            requestBuilder.header("Authorization", "Bearer $hfToken")
+        }
+        val call = client.newCall(requestBuilder.build())
 
         var lastProgressEmitMs = 0L
         return@withContext try {
@@ -79,8 +88,13 @@ class ModelDownloadWorker(
                 if (!resp.isSuccessful) {
                     partFile.delete()
                     postResultNotification(notifId, model.name, success = false)
+                    val authNeeded = resp.code == 401 || resp.code == 403
                     return@withContext Result.failure(
-                        workDataOf(KEY_MODEL_ID to modelId, KEY_ERROR to "HTTP ${resp.code}")
+                        workDataOf(
+                            KEY_MODEL_ID to modelId,
+                            KEY_ERROR to "HTTP ${resp.code}",
+                            KEY_AUTH_REQUIRED to authNeeded,
+                        )
                     )
                 }
 
@@ -231,6 +245,7 @@ class ModelDownloadWorker(
         const val KEY_DOWNLOADED_BYTES = "downloaded_bytes"
         const val KEY_TOTAL_BYTES = "total_bytes"
         const val KEY_ERROR = "error"
+        const val KEY_AUTH_REQUIRED = "auth_required"
         const val TAG_MODEL_DOWNLOAD = "yawmi_model_download"
         private const val NOTIF_ID_BASE = 88000
 
@@ -238,5 +253,10 @@ class ModelDownloadWorker(
         fun modelTag(modelId: String): String = "model_id:$modelId"
         fun modelIdFromTags(tags: Set<String>): String? =
             tags.firstOrNull { it.startsWith("model_id:") }?.removePrefix("model_id:")
+
+        fun modelExtensionForUrl(url: String): String {
+            val clean = url.trim().substringBefore('?').substringBefore('#').lowercase()
+            return if (clean.endsWith(".litertlm")) "litertlm" else "task"
+        }
     }
 }

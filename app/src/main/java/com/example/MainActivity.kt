@@ -658,6 +658,7 @@ fun YawmiAppRoot(
                                                         onAddCustomModelUrl = viewModel::addAndDownloadCustomModel,
                                                         onDeleteModel = viewModel::deleteDownloadedModel,
                                                         onSelectModel = viewModel::selectActiveModel,
+                                                        onSaveHfToken = viewModel::saveHuggingFaceToken,
                                                         onSpeakText = { txt -> viewModel.speakText(txt) },
                                                         onStopSpeaking = viewModel::stopSpeaking,
                                                         onOpenTask = {
