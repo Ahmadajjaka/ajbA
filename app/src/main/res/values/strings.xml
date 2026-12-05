@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">YAWMI | يومي</string>
+    <string name="app_tagline">Every day has a plan, and every moment has an appointment.</string>
+    <string name="splash_subtitle">Every day begins with a new plan</string>
+    <string name="splash_credit">Maisam Haj Hamdo</string>
+    <string name="notif_channel_tasks_name">Task Reminders</string>
+    <string name="notif_channel_tasks_desc">Scheduled task notifications</string>
+    <string name="notif_channel_alarms_name">Wake-Up &amp; Priority Alarms</string>
+    <string name="notif_channel_alarms_desc">Urgent alarms and spoken AI reminders</string>
+    <string name="notif_channel_daily_name">Daily Assistant Summary</string>
+    <string name="notif_channel_daily_desc">Morning and evening schedule briefings</string>
+    <string name="notif_action_complete">Done</string>
+    <string name="notif_action_snooze">Snooze 10m</string>
+    <string name="notif_action_open">Open</string>
+    <string name="notif_action_stop_alert">Stop Alert</string>
+    <string name="notif_private_title">YAWMI Private Reminder</string>
+    <string name="notif_private_body">Open YAWMI to view your protected reminder details.</string>
+</resources>

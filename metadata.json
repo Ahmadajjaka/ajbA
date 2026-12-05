@@ -1,0 +1,6 @@
+{
+  "name": "YAWMI | يومي",
+  "description": "Offline-first luxury personal life assistant, smart task & alarm planner, encrypted journal, and on-device AI companion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

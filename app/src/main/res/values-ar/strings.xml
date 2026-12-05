@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">يومي | YAWMI</string>
+    <string name="app_tagline">كل يوم له خطة، وكل لحظة لها موعد.</string>
+    <string name="splash_subtitle">كل يوم يبدأ بخطة جديدة</string>
+    <string name="splash_credit">ميسم حاج حمدو</string>
+    <string name="notif_channel_tasks_name">تذكيرات المهام</string>
+    <string name="notif_channel_tasks_desc">إشعارات المهام والمواعيد المجدولة</string>
+    <string name="notif_channel_alarms_name">منبهات الاستيقاظ والتنبيهات العاجلة</string>
+    <string name="notif_channel_alarms_desc">منبهات الاستيقاظ والتنبيه الصوتي بالذكاء الاصطناعي</string>
+    <string name="notif_channel_daily_name">ملخص المساعد اليومي</string>
+    <string name="notif_channel_daily_desc">ملخصات الصباح والمساء الذكية</string>
+    <string name="notif_action_complete">تم الإنجاز</string>
+    <string name="notif_action_snooze">تأجيل 10 دقائق</string>
+    <string name="notif_action_open">فتح المهمة</string>
+    <string name="notif_action_stop_alert">إيقاف التنبيه</string>
+    <string name="notif_private_title">تذكير خاص من يومي</string>
+    <string name="notif_private_body">افتح تطبيق يومي للاطلاع على تفاصيل التذكير المحمي.</string>
+</resources>
