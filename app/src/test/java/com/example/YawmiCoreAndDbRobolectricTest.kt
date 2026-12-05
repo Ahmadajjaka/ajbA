@@ -460,4 +460,87 @@ class YawmiCoreAndDbRobolectricTest {
         db.close()
         context.deleteDatabase(dbName)
     }
+
+    @Test
+    fun `local model manager seeds direct download catalog, validates URLs, and deletes models cleanly`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, YawmiDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val manager = com.example.ai.LocalModelManager(context, db.localModelDao())
+
+        // Seed a legacy placeholder entry that was never installed
+        db.localModelDao().upsertModel(
+            com.example.data.local.db.LocalModelEntity(
+                id = "gemma_2b_it_gpu_int4",
+                name = "Legacy Stub",
+                descriptionAr = "",
+                descriptionEn = "",
+                sizeMb = 1400,
+                minRamGb = 6,
+                isInstalled = false,
+            )
+        )
+
+        manager.ensureSeededCatalog()
+
+        // Legacy un-installed stub is cleaned up
+        assertEquals(null, db.localModelDao().getModelById("gemma_2b_it_gpu_int4"))
+
+        val models = db.localModelDao().getModelsSync()
+        val builtin = models.firstOrNull { it.id == com.example.ai.LocalModelManager.BUILTIN_HYBRID_ID }
+        assertNotNull(builtin)
+        assertTrue(builtin!!.isInstalled)
+
+        val smol = models.firstOrNull { it.id == "smollm_135m_task" }
+        assertNotNull(smol)
+        assertTrue(com.example.ai.LocalModelManager.isValidDirectUrl(smol!!.downloadUrl))
+        assertFalse(smol.isInstalled)
+
+        // Builtin engine cannot be deleted
+        assertFalse(manager.deleteDownloadedModel(builtin))
+
+        // Invalid custom URL is rejected
+        assertEquals(null, manager.addCustomUrlModel("Bad", "ftp://invalid"))
+
+        // Valid custom URL is persisted
+        val custom = manager.addCustomUrlModel("My Custom LLM", "https://example.com/custom.task")
+        assertNotNull(custom)
+        assertTrue(custom!!.isCustomImported)
+        val modelsDir = java.io.File(context.filesDir, "ai_models").apply { mkdirs() }
+        org.robolectric.shadows.ShadowStatFs.registerStats(context.filesDir.absolutePath, 2_000_000, 1_500_000, 1_500_000)
+
+        assertEquals(
+            com.example.ai.DownloadStartResult.INVALID_URL,
+            manager.enqueueModelDownload(builtin),
+        )
+        assertEquals(
+            com.example.ai.DownloadStartResult.INSUFFICIENT_STORAGE,
+            manager.enqueueModelDownload(smol.copy(sizeMb = 999_999_999)),
+        )
+        assertEquals(
+            com.example.ai.DownloadStartResult.STARTED,
+            manager.enqueueModelDownload(smol.copy(sizeMb = 1)),
+        )
+
+        // Deleting an installed model cleans files and updates/removes DB record
+        val customTaskFile = java.io.File(modelsDir, "${custom.id}.task").apply { writeText("dummy") }
+        val customPartFile = java.io.File(modelsDir, "${custom.id}.part").apply { writeText("partial") }
+        db.localModelDao().upsertModel(custom.copy(localFilePath = customTaskFile.absolutePath, isInstalled = true))
+
+        assertTrue(manager.deleteDownloadedModel(custom.copy(localFilePath = customTaskFile.absolutePath, isInstalled = true)))
+        assertFalse(customTaskFile.exists())
+        assertFalse(customPartFile.exists())
+        assertEquals(null, db.localModelDao().getModelById(custom.id))
+
+        val smolFile = java.io.File(modelsDir, "${smol.id}.task").apply { writeText("catalog") }
+        assertTrue(manager.deleteDownloadedModel(smol.copy(localFilePath = smolFile.absolutePath, isInstalled = true)))
+        assertFalse(smolFile.exists())
+        val reloadedSmol = db.localModelDao().getModelById(smol.id)
+        assertNotNull(reloadedSmol)
+        assertFalse(reloadedSmol!!.isInstalled)
+
+        db.close()
+    }
 }
+

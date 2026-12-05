@@ -144,6 +144,7 @@ fun YawmiAppRoot(
     val attachments by viewModel.allAttachments.collectAsStateWithLifecycle()
     val mediaResults by viewModel.mediaSearchResults.collectAsStateWithLifecycle()
     val models by viewModel.localModels.collectAsStateWithLifecycle()
+    val modelDownloads by viewModel.modelDownloads.collectAsStateWithLifecycle()
     val customSounds by viewModel.customSounds.collectAsStateWithLifecycle()
     val availableVoices by viewModel.availableVoices.collectAsStateWithLifecycle()
     val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
@@ -642,6 +643,7 @@ fun YawmiAppRoot(
                                                         mediaResults = mediaResults,
                                                         isIndexingMedia = isIndexingMedia,
                                                         models = models,
+                                                        modelDownloads = modelDownloads,
                                                         hardwareInfo = hardwareInfo,
                                                         isSpeaking = isSpeaking,
                                                         onSendPrompt = viewModel::sendAiPrompt,
@@ -651,7 +653,10 @@ fun YawmiAppRoot(
                                                         onIndexSafFolder = viewModel::indexSafFolder,
                                                         onSaveDirectFile = viewModel::saveDirectFileToVault,
                                                         onSearchMedia = viewModel::searchLocalMedia,
-                                                        onImportModel = viewModel::importLocalModel,
+                                                        onDownloadModel = viewModel::downloadModel,
+                                                        onCancelDownload = viewModel::cancelModelDownload,
+                                                        onAddCustomModelUrl = viewModel::addAndDownloadCustomModel,
+                                                        onDeleteModel = viewModel::deleteDownloadedModel,
                                                         onSelectModel = viewModel::selectActiveModel,
                                                         onSpeakText = { txt -> viewModel.speakText(txt) },
                                                         onStopSpeaking = viewModel::stopSpeaking,

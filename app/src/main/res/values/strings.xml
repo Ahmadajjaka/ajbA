@@ -9,6 +9,11 @@
     <string name="notif_channel_alarms_desc">Urgent alarms and spoken AI reminders</string>
     <string name="notif_channel_daily_name">Daily Assistant Summary</string>
     <string name="notif_channel_daily_desc">Morning and evening schedule briefings</string>
+    <string name="notif_channel_downloads_name">AI Model Downloads</string>
+    <string name="notif_channel_downloads_desc">Background progress for local AI model downloads</string>
+    <string name="notif_download_progress_title">Downloading AI Model</string>
+    <string name="notif_download_complete">Model ready for offline AI</string>
+    <string name="notif_download_failed">Model download failed</string>
     <string name="notif_action_complete">Done</string>
     <string name="notif_action_snooze">Snooze 10m</string>
     <string name="notif_action_open">Open</string>

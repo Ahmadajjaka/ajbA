@@ -135,11 +135,17 @@ interface LocalModelDao {
     @Query("SELECT * FROM local_models")
     suspend fun getModelsSync(): List<LocalModelEntity>
 
+    @Query("SELECT * FROM local_models WHERE id = :id LIMIT 1")
+    suspend fun getModelById(id: String): LocalModelEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertModels(models: List<LocalModelEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertModel(model: LocalModelEntity)
+
+    @Query("DELETE FROM local_models WHERE id = :id")
+    suspend fun deleteModelById(id: String)
 
     @Query("DELETE FROM local_models WHERE id = :id AND isCustomImported = 1")
     suspend fun deleteCustomModel(id: String)

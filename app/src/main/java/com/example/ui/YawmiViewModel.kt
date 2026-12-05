@@ -8,6 +8,9 @@ import com.example.YawmiApplication
 import com.example.ai.AiAssistantResponse
 import com.example.ai.AiTaskDraft
 import com.example.ai.DeviceHardwareInfo
+import com.example.ai.DownloadStartResult
+import com.example.ai.LocalModelManager
+import com.example.ai.ModelDownloadState
 import com.example.ai.SmartGreetingResult
 import com.example.audio.YawmiVoiceEngine
 import com.example.audio.YawmiVoiceOption
@@ -114,6 +117,12 @@ class YawmiViewModel(application: Application) : AndroidViewModel(application) {
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
+    )
+
+    val modelDownloads: StateFlow<Map<String, ModelDownloadState>> = modelManager.observeDownloadStates().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
     )
 
     val customSounds: StateFlow<List<CustomSoundEntity>> = soundEngine.customSoundsFlow.stateIn(
@@ -702,15 +711,64 @@ class YawmiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importLocalModel(uri: Uri) {
+    fun downloadModel(model: LocalModelEntity) {
+        _hardwareInfo.value = modelManager.inspectHardware()
+        val result = modelManager.enqueueModelDownload(model)
+        val isAr = prefs.value.language == AppLanguage.AR
+        _statusBanner.value = when (result) {
+            DownloadStartResult.STARTED -> if (isAr) {
+                "بدأ تحميل ${model.name} في الخلفية"
+            } else {
+                "Downloading ${model.name} in background"
+            }
+            DownloadStartResult.INSUFFICIENT_STORAGE -> if (isAr) {
+                "مساحة التخزين غير كافية لتحميل ${model.name}"
+            } else {
+                "Not enough free storage to download ${model.name}"
+            }
+            DownloadStartResult.INVALID_URL -> if (isAr) {
+                "رابط التحميل المباشر غير صالح"
+            } else {
+                "Invalid direct download URL"
+            }
+        }
+    }
+
+    fun cancelModelDownload(modelId: String) {
+        modelManager.cancelModelDownload(modelId)
+        val isAr = prefs.value.language == AppLanguage.AR
+        _statusBanner.value = if (isAr) "تم إلغاء التحميل" else "Download cancelled"
+    }
+
+    fun addAndDownloadCustomModel(name: String, url: String) {
         viewModelScope.launch {
-            val model = modelManager.importModelFromUri(uri)
-            if (model != null) {
-                prefsRepo.updateActiveAiModel(model.id, model.localFilePath)
-                _statusBanner.value = if (prefs.value.language == AppLanguage.AR) {
-                    "تم استيراد وتفعيل النموذج: ${model.name}"
+            val created = modelManager.addCustomUrlModel(name, url)
+            if (created != null) {
+                downloadModel(created)
+            } else {
+                val isAr = prefs.value.language == AppLanguage.AR
+                _statusBanner.value = if (isAr) {
+                    "تأكد من صحة اسم النموذج ورابط https://"
                 } else {
-                    "Imported and activated model: ${model.name}"
+                    "Enter a valid model name and https:// URL"
+                }
+            }
+        }
+    }
+
+    fun deleteDownloadedModel(model: LocalModelEntity) {
+        viewModelScope.launch {
+            val deleted = modelManager.deleteDownloadedModel(model)
+            if (deleted) {
+                if (prefs.value.activeAiModelId == model.id) {
+                    prefsRepo.updateActiveAiModel(LocalModelManager.BUILTIN_HYBRID_ID, "")
+                }
+                _hardwareInfo.value = modelManager.inspectHardware()
+                val isAr = prefs.value.language == AppLanguage.AR
+                _statusBanner.value = if (isAr) {
+                    "تم حذف ${model.name} وتوفير المساحة"
+                } else {
+                    "Deleted ${model.name} and freed storage"
                 }
             }
         }
@@ -720,6 +778,12 @@ class YawmiViewModel(application: Application) : AndroidViewModel(application) {
         if (!model.isInstalled) return
         viewModelScope.launch {
             prefsRepo.updateActiveAiModel(model.id, model.localFilePath)
+            val isAr = prefs.value.language == AppLanguage.AR
+            _statusBanner.value = if (isAr) {
+                "تم تفعيل النموذج: ${model.name}"
+            } else {
+                "Activated model: ${model.name}"
+            }
         }
     }
 

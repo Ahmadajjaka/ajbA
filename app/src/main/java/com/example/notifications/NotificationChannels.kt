@@ -12,6 +12,7 @@ object NotificationChannels {
     const val CHANNEL_TASKS = "yawmi_tasks_channel"
     const val CHANNEL_ALARMS = "yawmi_alarms_channel"
     const val CHANNEL_DAILY = "yawmi_daily_channel"
+    const val CHANNEL_DOWNLOADS = "yawmi_downloads_channel"
 
     fun ensureCreated(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -55,6 +56,16 @@ object NotificationChannels {
             description = context.getString(R.string.notif_channel_daily_desc)
         }
 
-        manager.createNotificationChannels(listOf(tasksChannel, alarmsChannel, dailyChannel))
+        val downloadsChannel = NotificationChannel(
+            CHANNEL_DOWNLOADS,
+            context.getString(R.string.notif_channel_downloads_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = context.getString(R.string.notif_channel_downloads_desc)
+            setSound(null, null)
+            enableVibration(false)
+        }
+
+        manager.createNotificationChannels(listOf(tasksChannel, alarmsChannel, dailyChannel, downloadsChannel))
     }
 }

@@ -26,14 +26,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
@@ -41,8 +48,10 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -51,6 +60,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,6 +83,8 @@ import coil.compose.AsyncImage
 import com.example.ai.AiTaskDraft
 import com.example.ai.DeviceHardwareInfo
 import com.example.ai.HumanizedReminderEngine
+import com.example.ai.LocalModelManager
+import com.example.ai.ModelDownloadState
 import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.util.DateUtils
@@ -101,6 +113,7 @@ fun AiAssistantScreen(
     mediaResults: List<IndexedMediaEntity>,
     isIndexingMedia: Boolean,
     models: List<LocalModelEntity>,
+    modelDownloads: Map<String, ModelDownloadState> = emptyMap(),
     hardwareInfo: DeviceHardwareInfo,
     isSpeaking: Boolean,
     onSendPrompt: (String) -> Unit,
@@ -110,7 +123,10 @@ fun AiAssistantScreen(
     onIndexSafFolder: (Uri) -> Unit,
     onSaveDirectFile: (Uri) -> Unit,
     onSearchMedia: (String) -> Unit,
-    onImportModel: (Uri) -> Unit,
+    onDownloadModel: (LocalModelEntity) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
+    onAddCustomModelUrl: (name: String, url: String) -> Unit = { _, _ -> },
+    onDeleteModel: (LocalModelEntity) -> Unit = {},
     onSelectModel: (LocalModelEntity) -> Unit,
     onSpeakText: (String) -> Unit,
     onStopSpeaking: () -> Unit,
@@ -191,8 +207,12 @@ fun AiAssistantScreen(
             AiSubTab.MODELS -> LocalModelsTab(
                 prefs = prefs,
                 models = models,
+                modelDownloads = modelDownloads,
                 hardwareInfo = hardwareInfo,
-                onImportModel = onImportModel,
+                onDownloadModel = onDownloadModel,
+                onCancelDownload = onCancelDownload,
+                onAddCustomModelUrl = onAddCustomModelUrl,
+                onDeleteModel = onDeleteModel,
                 onSelectModel = onSelectModel,
             )
         }
@@ -722,15 +742,27 @@ private fun MediaResultThumbnail(
 private fun LocalModelsTab(
     prefs: UserPrefsState,
     models: List<LocalModelEntity>,
+    modelDownloads: Map<String, ModelDownloadState>,
     hardwareInfo: DeviceHardwareInfo,
-    onImportModel: (Uri) -> Unit,
+    onDownloadModel: (LocalModelEntity) -> Unit,
+    onCancelDownload: (String) -> Unit,
+    onAddCustomModelUrl: (name: String, url: String) -> Unit,
+    onDeleteModel: (LocalModelEntity) -> Unit,
     onSelectModel: (LocalModelEntity) -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val colors = LocalYawmiColors.current
-    val modelPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri -> uri?.let(onImportModel) }
+    var showAddUrlDialog by remember { mutableStateOf(false) }
+    var pendingDeleteModel by remember { mutableStateOf<LocalModelEntity?>(null) }
+
+    val orderedModels = remember(models, prefs.activeAiModelId) {
+        models.sortedWith(
+            compareByDescending<LocalModelEntity> { it.id == prefs.activeAiModelId }
+                .thenByDescending { it.id == LocalModelManager.BUILTIN_HYBRID_ID }
+                .thenByDescending { it.isInstalled }
+                .thenBy { it.sizeMb }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -741,59 +773,395 @@ private fun LocalModelsTab(
     ) {
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(strings.modelManagerTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${strings.deviceRamLabel}: ${String.format("%.1f", hardwareInfo.totalRamGb)} GB", color = colors.goldAccent)
-                        Text("${strings.freeStorageLabel}: ${String.format("%.1f", hardwareInfo.freeStorageGb)} GB", color = colors.lavenderAccent)
-                    }
-                    Button(
-                        onClick = { modelPicker.launch(arrayOf("*/*")) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.modelManagerTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Filled.FolderOpen, contentDescription = null)
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.goldAccent.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = "${strings.deviceRamLabel}: ${String.format("%.1f", hardwareInfo.totalRamGb)} GB",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.goldAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.lavenderAccent.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = "${strings.freeStorageLabel}: ${String.format("%.1f", hardwareInfo.freeStorageGb)} GB",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.lavenderAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showAddUrlDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("add_custom_model_url_btn"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Filled.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.importLocalModelBtn)
+                        Text(strings.addCustomModelUrlBtn)
                     }
                 }
             }
         }
 
-        items(models, key = { it.id }) { model ->
+        items(orderedModels, key = { it.id }) { model ->
+            val isBuiltin = model.id == LocalModelManager.BUILTIN_HYBRID_ID
             val isActive = prefs.activeAiModelId == model.id
+            val dlState = modelDownloads[model.id]
+            val isDownloading = dlState?.isQueuedOrRunning == true
+            val lowRam = !isBuiltin && (hardwareInfo.totalRamGb + 0.35 < model.minRamGb)
+
             GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                borderColor = if (isActive) colors.goldAccent else colors.glassBorder,
-                onClick = { if (model.isInstalled) onSelectModel(model) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("model_card_${model.id}"),
+                borderColor = when {
+                    isActive -> colors.goldAccent
+                    isDownloading -> colors.lavenderAccent
+                    else -> colors.glassBorder
+                },
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.Memory, contentDescription = null, tint = colors.goldAccent, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(model.name, fontWeight = FontWeight.Bold)
+                            Icon(
+                                imageVector = Icons.Filled.Memory,
+                                contentDescription = null,
+                                tint = if (isActive) colors.goldAccent else colors.lavenderAccent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = model.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         if (isActive) {
-                            Text(strings.activeModelLabel, color = colors.success, style = MaterialTheme.typography.labelMedium)
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = colors.success.copy(alpha = 0.16f),
+                            ) {
+                                Text(
+                                    text = strings.activeModelLabel,
+                                    color = colors.success,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
                         }
                     }
+
                     Text(
                         text = if (prefs.language == AppLanguage.AR) model.descriptionAr else model.descriptionEn,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.mutedText,
                     )
-                    Text(
-                        text = "${model.sizeMb} MB • RAM >= ${model.minRamGb} GB",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.lavenderAccent,
-                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val sizeText = if (isBuiltin) {
+                            strings.builtinAlwaysReadyLabel
+                        } else if (model.sizeMb > 0) {
+                            "${model.sizeMb} MB"
+                        } else {
+                            "Custom URL"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colors.lavenderAccent.copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = sizeText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.lavenderAccent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (lowRam) colors.warning.copy(alpha = 0.18f) else colors.goldAccent.copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = "RAM >= ${model.minRamGb} GB",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (lowRam) colors.warning else colors.goldAccent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    if (lowRam) {
+                        Text(
+                            text = strings.lowRamWarningLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.warning,
+                        )
+                    }
+
+                    if (!isDownloading && !model.isInstalled && !dlState?.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = dlState?.errorMessage ?: "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.danger,
+                        )
+                    }
+
+                    val actionKey = when {
+                        isDownloading -> "downloading"
+                        !model.isInstalled -> "not_installed"
+                        isActive -> "active"
+                        else -> "installed"
+                    }
+
+                    AnimatedContent(
+                        targetState = actionKey,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "model_card_action_${model.id}",
+                    ) { stateKey ->
+                        when (stateKey) {
+                            "downloading" -> {
+                                val pct = dlState?.progress ?: -1f
+                                val downloadedMb = ((dlState?.downloadedBytes ?: 0L) / (1024L * 1024L))
+                                val totalMb = ((dlState?.totalBytes ?: -1L) / (1024L * 1024L))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = if (pct >= 0f) "${strings.downloadingLabel} ${(pct * 100).toInt()}%" else strings.downloadingLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.goldAccent,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (totalMb > 0L) {
+                                            Text(
+                                                text = "$downloadedMb / $totalMb MB",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.mutedText,
+                                            )
+                                        }
+                                    }
+                                    if (pct >= 0f) {
+                                        LinearProgressIndicator(
+                                            progress = { pct.coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                            color = colors.goldAccent,
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                            color = colors.goldAccent,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onCancelDownload(model.id) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("cancel_download_${model.id}"),
+                                        shape = RoundedCornerShape(14.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Close, contentDescription = null, tint = colors.danger, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.cancelDownloadBtn, color = colors.danger)
+                                    }
+                                }
+                            }
+
+                            "not_installed" -> {
+                                Button(
+                                    onClick = { onDownloadModel(model) },
+                                    enabled = LocalModelManager.isValidDirectUrl(model.downloadUrl),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("download_model_${model.id}"),
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(strings.downloadModelBtn, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            else -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (!isActive) {
+                                        Button(
+                                            onClick = { onSelectModel(model) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("activate_model_${model.id}"),
+                                            shape = RoundedCornerShape(14.dp),
+                                        ) {
+                                            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(strings.activateModelBtn, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    } else {
+                                        Surface(
+                                            modifier = Modifier.weight(1f).height(48.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = colors.success.copy(alpha = 0.14f),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = strings.activeModelLabel,
+                                                    color = colors.success,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!isBuiltin) {
+                                        OutlinedButton(
+                                            onClick = { pendingDeleteModel = model },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("delete_model_${model.id}"),
+                                            shape = RoundedCornerShape(14.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Delete,
+                                                contentDescription = strings.deleteModelBtn,
+                                                tint = colors.danger,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(strings.deleteModelBtn, color = colors.danger)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         item { Spacer(modifier = Modifier.height(68.dp)) }
+    }
+
+    if (showAddUrlDialog) {
+        var customName by remember { mutableStateOf("") }
+        var customUrl by remember { mutableStateOf("") }
+        var showUrlError by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showAddUrlDialog = false },
+            title = { Text(strings.customModelUrlTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = customName,
+                        onValueChange = { customName = it },
+                        label = { Text(strings.customModelNameLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("custom_model_name_input"),
+                    )
+                    OutlinedTextField(
+                        value = customUrl,
+                        onValueChange = { customUrl = it; showUrlError = false },
+                        label = { Text(strings.customModelUrlLabel) },
+                        singleLine = true,
+                        isError = showUrlError,
+                        modifier = Modifier.fillMaxWidth().testTag("custom_model_url_input"),
+                    )
+                    if (showUrlError) {
+                        Text(
+                            text = strings.customModelInvalidUrlErr,
+                            color = colors.danger,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (customName.isBlank() || !LocalModelManager.isValidDirectUrl(customUrl)) {
+                            showUrlError = true
+                        } else {
+                            showAddUrlDialog = false
+                            onAddCustomModelUrl(customName.trim(), customUrl.trim())
+                        }
+                    },
+                    modifier = Modifier.testTag("custom_model_submit_btn"),
+                ) {
+                    Text(strings.downloadModelBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddUrlDialog = false }) {
+                    Text(strings.cancelBtn)
+                }
+            },
+        )
+    }
+
+    pendingDeleteModel?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteModel = null },
+            title = { Text(strings.deleteModelConfirmTitle) },
+            text = { Text("${target.name}\n\n${strings.deleteModelConfirmDesc}") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.danger),
+                    onClick = {
+                        pendingDeleteModel = null
+                        onDeleteModel(target)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_model_btn"),
+                ) {
+                    Text(strings.deleteModelBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteModel = null }) {
+                    Text(strings.cancelBtn)
+                }
+            },
+        )
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.example.core.i18n.AppLanguage
@@ -222,4 +223,141 @@ class YawmiUiAndAiRobolectricTest {
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("theme_palette_midnight_navy"))
         composeRule.onNodeWithTag("theme_palette_midnight_navy").assertIsDisplayed()
     }
+
+    @Test
+    fun `ai models menu supports direct download, progress cancel, activate, delete and custom url without import button`() {
+        var downloadedId: String? = null
+        var cancelledId: String? = null
+        var activatedId: String? = null
+        var deletedId: String? = null
+        var customAdded: Pair<String, String>? = null
+
+        val testModels = listOf(
+            com.example.data.local.db.LocalModelEntity(
+                id = com.example.ai.LocalModelManager.BUILTIN_HYBRID_ID,
+                name = "YAWMI Built-in Bilingual Engine",
+                descriptionAr = "مدمج",
+                descriptionEn = "Built-in",
+                sizeMb = 0,
+                minRamGb = 1,
+                isInstalled = true,
+            ),
+            com.example.data.local.db.LocalModelEntity(
+                id = "smollm_135m_task",
+                name = "SmolLM 135M",
+                descriptionAr = "خفيف",
+                descriptionEn = "Light",
+                sizeMb = 160,
+                minRamGb = 2,
+                downloadUrl = "https://example.com/smollm.task",
+                isInstalled = false,
+            ),
+            com.example.data.local.db.LocalModelEntity(
+                id = "qwen_25_0_5b_task",
+                name = "Qwen 2.5 0.5B",
+                descriptionAr = "متوازن",
+                descriptionEn = "Balanced",
+                sizeMb = 550,
+                minRamGb = 3,
+                downloadUrl = "https://example.com/qwen05.task",
+                isInstalled = false,
+            ),
+            com.example.data.local.db.LocalModelEntity(
+                id = "qwen_25_1_5b_task",
+                name = "Qwen 2.5 1.5B",
+                descriptionAr = "قوي",
+                descriptionEn = "Strong",
+                sizeMb = 1600,
+                minRamGb = 4,
+                downloadUrl = "https://example.com/qwen15.task",
+                localFilePath = "/tmp/qwen15.task",
+                isInstalled = true,
+            ),
+        )
+
+        val downloads = mapOf(
+            "qwen_25_0_5b_task" to com.example.ai.ModelDownloadState(
+                modelId = "qwen_25_0_5b_task",
+                progress = 0.45f,
+                downloadedBytes = 250L * 1024L * 1024L,
+                totalBytes = 550L * 1024L * 1024L,
+                isQueuedOrRunning = true,
+            )
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppStrings provides ArabicStrings) {
+                YawmiTheme(themeMode = ThemeMode.DARK, isArabic = true) {
+                    com.example.ui.ai.AiAssistantScreen(
+                        initialSubTab = com.example.ui.ai.AiSubTab.MODELS,
+                        prefs = UserPrefsState(activeAiModelId = com.example.ai.LocalModelManager.BUILTIN_HYBRID_ID),
+                        messages = emptyList(),
+                        isThinking = false,
+                        tasks = emptyList(),
+                        journals = emptyList(),
+                        mediaResults = emptyList(),
+                        isIndexingMedia = false,
+                        models = testModels,
+                        modelDownloads = downloads,
+                        hardwareInfo = com.example.ai.DeviceHardwareInfo(totalRamGb = 8.0, freeStorageGb = 32.0),
+                        isSpeaking = false,
+                        onSendPrompt = {},
+                        onConfirmDraft = { _, _ -> },
+                        onDismissDraft = {},
+                        onIndexGallery = {},
+                        onIndexSafFolder = {},
+                        onSaveDirectFile = {},
+                        onSearchMedia = {},
+                        onDownloadModel = { downloadedId = it.id },
+                        onCancelDownload = { cancelledId = it },
+                        onAddCustomModelUrl = { name, url -> customAdded = name to url },
+                        onDeleteModel = { deletedId = it.id },
+                        onSelectModel = { activatedId = it.id },
+                        onSpeakText = {},
+                        onStopSpeaking = {},
+                        onOpenTask = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_models_tab").assertIsDisplayed()
+        composeRule.onNodeWithTag("add_custom_model_url_btn").assertIsDisplayed()
+
+        // Test Custom URL dialog
+        composeRule.onNodeWithTag("add_custom_model_url_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("custom_model_name_input").performTextInput("TinyTest")
+        composeRule.onNodeWithTag("custom_model_url_input").performTextInput("https://example.com/tiny.task")
+        composeRule.onNodeWithTag("custom_model_submit_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(customAdded == ("TinyTest" to "https://example.com/tiny.task"))
+
+        // Installed non-active model -> Activate + Delete confirmation
+        composeRule.onNodeWithTag("local_models_tab").performScrollToNode(hasTestTag("activate_model_qwen_25_1_5b_task"))
+        composeRule.onNodeWithTag("activate_model_qwen_25_1_5b_task").performClick()
+        composeRule.waitForIdle()
+        assertTrue(activatedId == "qwen_25_1_5b_task")
+
+        composeRule.onNodeWithTag("local_models_tab").performScrollToNode(hasTestTag("delete_model_qwen_25_1_5b_task"))
+        composeRule.onNodeWithTag("delete_model_qwen_25_1_5b_task").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_delete_model_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(deletedId == "qwen_25_1_5b_task")
+
+        // Un-installed model -> Direct Download button
+        composeRule.onNodeWithTag("local_models_tab").performScrollToNode(hasTestTag("download_model_smollm_135m_task"))
+        composeRule.onNodeWithTag("download_model_smollm_135m_task").performClick()
+        composeRule.waitForIdle()
+        assertTrue(downloadedId == "smollm_135m_task")
+
+        // Downloading model -> Progress + Cancel button
+        composeRule.onNodeWithTag("local_models_tab").performScrollToNode(hasTestTag("cancel_download_qwen_25_0_5b_task"))
+        composeRule.onNodeWithTag("cancel_download_qwen_25_0_5b_task").performClick()
+        composeRule.waitForIdle()
+        assertTrue(cancelledId == "qwen_25_0_5b_task")
+    }
 }
+
